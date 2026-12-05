@@ -108,14 +108,10 @@ def calculate_returns_metrics(returns):
   curve = 100 * wealth_index
   total_return = wealth_index.iloc[-1] - 1
 
-  days = (curve.index[-1] - curve.index[0]).days
-  years = days / 365 if days > 0 else np.nan
+  n_observations = len(clean_returns)
+  ending_wealth = float(wealth_index.iloc[-1])
 
-  if years and years > 0:
-    cagr = (curve.iloc[-1] / curve.iloc[0]) ** (1 / years) - 1
-  else:
-    cagr = np.nan
-
+  cagr = ending_wealth ** (252 / n_observations) - 1
   volatility = clean_returns.std() * np.sqrt(252)
 
   if clean_returns.std() != 0:
@@ -123,7 +119,7 @@ def calculate_returns_metrics(returns):
   else:
     sharpe = np.nan
 
-  drawdown = curve / curve.cummax() - 1
+  drawdown = curve / curve.cummax().clip(lower=100.0) - 1
   max_drawdown = drawdown.min()
 
   return {
@@ -303,7 +299,14 @@ def run_walk_forward_backtest(
     benchmark,
   ].dropna()
 
-  benchmark_returns = benchmark_prices.pct_change().dropna()
+  benchmark_prices = prices[benchmark].sort_index()
+
+  benchmark_returns = (
+    benchmark_prices
+    .pct_change(fill_method=None)
+    .replace([np.inf, -np.inf], np.nan)
+    .dropna()
+  )
 
   common_index = strategy_returns.index.intersection(benchmark_returns.index)
 

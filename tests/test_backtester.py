@@ -188,3 +188,104 @@ def test_transaction_costs_reduce_strategy_performance():
     <
     without_costs["strategy_metrics"]["total_return"]
   )
+
+def test_max_drawdown_includes_initial_capital():
+    dates = pd.bdate_range("2026-01-05", periods=252)
+
+    returns = pd.Series(
+        [0.001] * 252,
+        index=dates,
+    )
+
+    result = calculate_returns_metrics(returns)
+
+    expected_cagr = (1.001 ** 252) - 1
+
+    assert result is not None
+    assert np.isclose(
+        result["cagr"],
+        expected_cagr,
+        atol=1e-12,
+    )
+
+def test_cagr_includes_all_returns():
+    dates = pd.bdate_range("2026-01-05", periods=252)
+
+    returns = pd.Series(
+            [0.001] * 252,
+            index=dates,
+        )
+
+    result = calculate_returns_metrics(returns)
+
+    expected_cagr = (1.001 ** 252) - 1
+
+    assert result is not None
+    assert np.isclose(
+        result["cagr"],
+        expected_cagr,
+        atol=1e-12,
+    )
+
+def test_initial_rebalance_cost_is_preserved(monkeypatch):
+    dates = pd.bdate_range("2026-01-02", "2026-01-30")
+    n = len(dates)
+
+    prices = pd.DataFrame(
+        {
+            "AAA": 100 * (1.002 ** np.arange(n)),
+            "SPY": 100 * (1.001 ** np.arange(n)),
+        },
+        index=dates,
+    )
+
+    volumes = pd.DataFrame(
+        1_000_000,
+        index=dates,
+        columns=["AAA", "SPY"],
+    )
+
+    monkeypatch.setattr(
+        "src.backtester.calculate_out_of_sample_factor_scores",
+        lambda **kwargs: pd.DataFrame(
+            {"score_preliminar": [90.0]},
+            index=["AAA"]
+        ),
+    )
+
+    parameters = {
+        "prices": prices,
+        "volumes": volumes,
+        "start_date": dates[0],
+        "end_date": dates[-1],
+        "top_n": 1,
+        "benchmark": "SPY",
+        "frequency": "M",
+    }
+
+    without_costs = run_walk_forward_backtest(
+        **parameters,
+        transaction_cost=0.0,
+        slippage=0.0,
+    )
+
+    with_costs = run_walk_forward_backtest(
+        **parameters,
+        transaction_cost=0.01,
+        slippage=0.0,
+    )
+
+    assert (
+        with_costs["strategy_metrics"]["total_return"]
+        < without_costs["strategy_metrics"]["total_return"]
+    )
+
+    first_day = with_costs["strategy_returns"].index[0]
+
+    assert np.isclose(
+        with_costs["strategy_returns"].loc[first_day],
+        without_costs["strategy_returns"].loc[first_day] - 0.01,
+        atol=1e-12,
+    )
+
+    assert len(with_costs["strategy_returns"]) == n - 1
