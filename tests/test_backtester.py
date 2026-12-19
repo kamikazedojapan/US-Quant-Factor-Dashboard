@@ -289,3 +289,58 @@ def test_initial_rebalance_cost_is_preserved(monkeypatch):
     )
 
     assert len(with_costs["strategy_returns"]) == n - 1
+
+def test_monthly_rebalance_preserves_all_trading_days(monkeypatch):
+    dates = pd.bdate_range("2026-01-29", "2026-02-04")
+    n = len(dates)
+
+    prices = pd.DataFrame(
+        {
+            "AAA": 100 * (1.01 ** np.arange(n)),
+            "SPY": np.full(n, 100.0),
+        },
+        index=dates,
+    )
+
+    volumes = pd.DataFrame(
+        1_000_000,
+        index=dates,
+        columns=["AAA", "SPY"],
+    )
+
+    monkeypatch.setattr(
+        "src.backtester.calculate_out_of_sample_factor_scores",
+        lambda **kwargs: pd.DataFrame(
+            {"score_preliminar": [100.0]},
+            index=["AAA"],
+        ),
+    )
+
+    result = run_walk_forward_backtest(
+        prices=prices,
+        volumes=volumes,
+        start_date=dates[0],
+        end_date=dates[-1],
+        top_n=1,
+        benchmark="SPY",
+        frequency="M",
+        transaction_cost=0.0,
+        slippage=0.0,
+    )
+
+    strategy_returns = result["strategy_returns"]
+    benchmark_returns = result["benchmark_returns"]
+
+    expected_dates = dates[1:]
+
+    assert strategy_returns.index.equals(expected_dates)
+    assert benchmark_returns.index.equals(expected_dates)
+
+    assert strategy_returns.index.is_unique
+
+    np.testing.assert_allclose(
+        strategy_returns.to_numpy(),
+        np.full(len(expected_dates), 0.01),
+        rtol=0,
+        atol=1e-12,
+    )
